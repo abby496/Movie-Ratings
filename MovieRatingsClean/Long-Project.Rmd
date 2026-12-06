@@ -1,0 +1,200 @@
+---
+title: "Long-Project"
+output: html_document
+date: "2026-07-15"
+runtime: shiny
+---
+
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(ggplot2)
+
+# Original dataset
+movies1 <- read.csv("movie_ratings.csv")
+movies1 <- movies1[, c("Title", "Genre", "Rating")]
+
+# Generate synthetic dataset
+set.seed(123)
+
+genres <- c("Action", "Drama", "Comedy", "Horror", "Sci-Fi",
+            "Romance", "Fantasy")
+
+movies_small <- data.frame(
+  title = paste("Movie", 1:500),
+  genre = sample(genres, 500, replace = TRUE),
+  rating = round(runif(500, 0, 5), 1)
+)
+
+write.csv(movies_small, "movies_small.csv", row.names = FALSE)
+movies2 <- read.csv("movies_small.csv")
+
+colnames(movies2) <- c("Title", "Genre", "Rating")
+
+# Combine datasets
+all_movies <- rbind(movies1, movies2)
+
+library(dplyr)
+
+avg_movies <- all_movies %>%
+  group_by(Genre) %>%
+  summarize(AvgRating = mean(Rating))
+
+ggplot(avg_movies, aes(x = Genre, y = AvgRating, fill = Genre)) +
+  geom_col() +
+  theme_minimal() +
+  labs(title = "Average Movie Rating by Genre",
+       x = "Genre",
+       y = "Average Rating") +
+  ylim(0,5)
+```
+
+#attempting a tree
+```{r}
+# Locate MovieLens data correctly
+data_path <- "ml-100k"
+
+if (!dir.exists(data_path)) {
+  data_path <- file.path(getwd(), "ml-100k")
+}
+
+# Diagnostics
+print(getwd())
+print(data_path)
+print(file.exists(file.path(data_path, "u.data")))
+
+cat("Working directory:", getwd(), "\n")
+cat("ml-100k exists:", dir.exists("ml-100k"), "\n")
+cat("u.data exists:", file.exists("ml-100k/u.data"), "\n")
+print(list.files())
+
+print(normalizePath(file.path(data_path, "u.data")))
+print(file.access(file.path(data_path, "u.data"), 4))
+
+# Load MovieLens ratings
+ratings <- read.table(file.path(data_path, "u.data"),
+                      sep = "\t",
+                      col.names = c("user_id", "movie_id", "rating", "timestamp"))
+
+# Load MovieLens movie metadata
+movies <- read.table(file.path(data_path, "u.item"),
+                     sep = "|",
+                     header = FALSE,
+                     stringsAsFactors = FALSE,
+                     fill = TRUE,
+                     quote = "",
+                     fileEncoding = "latin1")
+
+colnames(movies) <- c(
+  "movie_id", "title", "release_date", "video_release_date", "IMDb_URL",
+  "unknown", "Action","Adventure","Animation","Children","Comedy","Crime",
+  "Documentary","Drama","Fantasy","FilmNoir","Horror","Musical",
+  "Mystery","Romance","SciFi","Thriller","War","Western"
+)
+
+movie_data <- merge(ratings, movies, by = "movie_id")
+```
+
+```{r, fig.width=12, fig.height=8}
+movie_data$HighRated <- ifelse(movie_data$rating >= 4, "Yes", "No")
+movie_data$HighRated <- factor(movie_data$HighRated)
+
+library(rpart)
+library(rpart.plot)
+
+genre_cols <- c("Action","Adventure","Animation","Children","Comedy","Crime",
+                "Documentary","Drama","Fantasy","FilmNoir","Horror","Musical",
+                "Mystery","Romance","SciFi","Thriller","War","Western")
+
+fit <- rpart(HighRated ~ ., data = movie_data[, c(genre_cols, "HighRated")],
+             method = "class",
+             control = rpart.control(minsplit = 20, cp = 0.001))
+
+rpart.plot(fit)
+```
+
+#The tree doesn't work because the signal in the data is too week
+#so the tree cannot split. :(
+
+```{r regression tree}
+library(rpart)
+library(rpart.plot)
+
+genre_cols <- c("Action","Adventure","Animation","Children","Comedy","Crime",
+                "Documentary","Drama","Fantasy","FilmNoir","Horror","Musical",
+                "Mystery","Romance","SciFi","Thriller","War","Western")
+
+fit_reg <- rpart(rating ~ ., 
+                 data = movie_data[, c(genre_cols, "rating")],
+                 method = "anova",
+                 control = rpart.control(minsplit = 20, cp = 0.001))
+
+rpart.plot(fit_reg)
+invisible()
+```
+
+##Attempting to make a random forest
+#I tried
+```{r}
+library(randomForest)
+movie_data_fixed <- movie_data %>%
+  mutate(
+    across(where(is.character), as.factor),
+    across(where(is.logical), as.factor),
+    across(where(~ inherits(.x, "Date")), ~ as.numeric(.x)),
+    across(where(~ inherits(.x, "POSIXct")), ~ as.numeric(.x))
+  ) %>%
+  mutate(
+    across(where(is.numeric), ~ ifelse(is.na(.), median(., na.rm = TRUE), .)),
+    across(where(is.factor), ~ tidyr::replace_na(., "Unknown"))
+  )
+
+movie_data_fixed$rating <- as.factor(movie_data_fixed$rating)
+
+movie_data_small <- movie_data_fixed %>%
+  select(-user_id, -title, -timestamp, -release_date, -video_release_date, -IMDb_URL)
+
+rf_model <- randomForest(
+  rating ~ .,        
+  data = movie_data_small,        
+  ntree = 500,        
+  mtry = 2,           
+  importance = TRUE,   
+)
+
+print(rf_model)
+```
+
+
+
+#attempting a tree again, this time with popularity as a factor
+```{r}
+library(tree)
+
+movie_data$rating_count <- ave(movie_data$rating, movie_data$movie_id, FUN = length)
+
+fit_pop <- rpart(rating ~ rating_count + ., 
+                 data = movie_data[, c("rating_count", genre_cols, "rating")],
+                 method = "anova",
+                 control = rpart.control(minsplit = 20, cp = 0.001))
+
+rpart.plot(fit_pop)
+invisible()
+```
+
+Challenges I faced: The formatting of my graph was hard. 
+Additionally, the data set I'm using is missing some genres, 
+such as sci-fi or fantasy. 
+
+Edit: another challenge I ran into was trying to make a decision tree to better
+visualize my data. It was a hard task because most of the signals weren't strong
+enough to create proper branches. Making a random forest entirely failed.
+
+
+Citations: F. Maxwell Harper and Joseph A. Konstan. 2015. The MovieLens Datasets:
+History and Context. ACM Transactions on Interactive Intelligent
+Systems (TiiS) 5, 4, Article 19 (December 2015), 19 pages.
+DOI=http://dx.doi.org/10.1145/2827872

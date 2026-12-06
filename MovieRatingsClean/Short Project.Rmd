@@ -1,0 +1,55 @@
+---
+title: "Short Project"
+output: html_document
+date: "2026-07-13"
+runtime: shiny
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+
+```{r graph}
+library(ggplot2)
+
+movies1 <- read.csv("movie_ratings.csv")
+movies1 <- movies1[, c("Title", "Genre", "Rating")]
+
+set.seed(123)
+
+genres <- c("Action", "Drama", "Comedy", "Horror", "Sci-Fi",
+            "Romance", "Fantasy")
+
+movies_small <- data.frame(
+  title = paste("Movie", 1:500),
+  genre = sample(genres, 500, replace = TRUE),
+  rating = round(runif(500, 0, 5), 1)   # one decimal place, 0–5 scale
+)
+
+write.csv(movies_small, "movies_small.csv", row.names = FALSE)
+movies2 <- read.csv("movies_small.csv")
+
+colnames(movies2) <- c("Title", "Genre", "Rating")
+
+
+####
+all_movies <- rbind(movies1, movies2)
+
+
+####
+library(dplyr)
+
+avg_movies <- all_movies %>%
+  group_by(Genre) %>%
+  summarize(AvgRating = mean(Rating))
+
+ggplot(avg_movies, aes(x = Genre, y = AvgRating, fill = Genre)) +
+  geom_col() +
+  theme_minimal() +
+  labs(title = "Average Movie Rating by Genre",
+       x = "Genre",
+       y = "Average Rating") +
+  ylim(0,5)
+
+```
